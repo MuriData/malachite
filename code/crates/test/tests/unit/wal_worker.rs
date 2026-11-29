@@ -78,7 +78,7 @@ fn vote() -> Input<TestContext> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wal_worker_of_a_killed_node_closes_the_log_after_its_append() {
     let registry = SharedRegistry::new(Default::default(), None);
-    let (node, _) = spawn_node_actor(Metrics::register(&registry))
+    let (node, _, _) = spawn_node_actor(Metrics::register(&registry))
         .await
         .expect("spawn the node actor");
 
@@ -167,6 +167,7 @@ async fn engine_handle_holds_the_wal_worker_of_the_default_wal_actor() {
         .await
         .expect("build the engine");
     let worker = engine.wal.expect("the engine runs the default WAL actor");
+    let mut stopped = engine.stopped;
     assert!(
         !worker.is_finished(),
         "the worker exited while the engine runs"
@@ -181,4 +182,8 @@ async fn engine_handle_holds_the_wal_worker_of_the_default_wal_actor() {
         .await
         .expect("the worker exits once the engine is killed");
     Log::open(&path).expect("the worker closed the log");
+    assert!(
+        stopped.wait_for(Option::is_some).await.is_err(),
+        "an engine killed from outside reports no reason"
+    );
 }

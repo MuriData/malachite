@@ -169,7 +169,7 @@ async fn killed_network_actor_closes_its_connections() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stopped_node_closes_its_network_connections() {
-    let (node, _) = spawn_node_actor(Metrics::register(&SharedRegistry::new(
+    let (node, _, _) = spawn_node_actor(Metrics::register(&SharedRegistry::new(
         Default::default(),
         None,
     )))

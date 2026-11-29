@@ -755,7 +755,7 @@ where
 
         // 1. Node actor — spawned first so its NodeRef can be threaded into the
         //    WAL worker thread and Consensus actor. Children link to it once spawned.
-        let (node, node_join_handle) = spawn_node_actor(metrics.clone()).await?;
+        let (node, node_join_handle, node_stopped) = spawn_node_actor(metrics.clone()).await?;
 
         // Spawn the children in an async block so a failed `?` can be caught and
         // the Node (plus children linked so far) stopped, rather than leaked.
@@ -863,7 +863,7 @@ where
                 net_requests: tx_net_request,
             };
 
-            let handle = EngineHandle::new(node, node_join_handle, wal_worker);
+            let handle = EngineHandle::new(node, node_join_handle, wal_worker, node_stopped);
 
             Ok((channels, handle))
         }

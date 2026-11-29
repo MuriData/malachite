@@ -5,13 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eyre::{eyre, Result};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::Span;
 
 use malachitebft_engine::consensus::{Consensus, ConsensusCodec, ConsensusParams, ConsensusRef};
 use malachitebft_engine::host::HostRef;
 use malachitebft_engine::network::{Network, NetworkRef};
-use malachitebft_engine::node::{Node, NodeRef};
+use malachitebft_engine::node::{EngineStop, Node, NodeRef};
 use malachitebft_engine::sync::{Params as SyncParams, Sync, SyncCodec, SyncMsg, SyncRef};
 use malachitebft_engine::util::events::TxEvent;
 use malachitebft_engine::util::output_port::OutputPort;
@@ -32,10 +33,16 @@ use crate::types::ValuePayload;
 /// Spawned **first**, before any children, so its [`NodeRef`] can be threaded
 /// into actors that signal safety-critical failures (the WAL worker thread and
 /// the Consensus actor). Children link to it after they are spawned.
-pub async fn spawn_node_actor(metrics: Metrics) -> Result<(NodeRef, JoinHandle<()>)> {
+///
+/// Returns the actor, its task, and a receiver of the reason why it stopped its children
+/// ([`Node::stopped`]).
+pub async fn spawn_node_actor(
+    metrics: Metrics,
+) -> Result<(NodeRef, JoinHandle<()>, watch::Receiver<Option<EngineStop>>)> {
     let node = Node::new(metrics, tracing::Span::current());
+    let stopped = node.stopped();
     let (actor_ref, handle) = node.spawn().await?;
-    Ok((actor_ref, handle))
+    Ok((actor_ref, handle, stopped))
 }
 
 pub async fn spawn_network_actor<Ctx, Codec>(

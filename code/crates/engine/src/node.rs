@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use ractor::{Actor, ActorProcessingErr, ActorRef, SupervisionEvent};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
@@ -25,9 +26,24 @@ pub enum NodeMsg {
 
 pub type NodeRef = ActorRef<NodeMsg>;
 
+/// Why the [`Node`] stopped its children, which ends the engine.
+///
+/// An application that sees the engine end can tell from it whether a restart is safe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineStop {
+    /// A component reported a safety-critical failure ([`NodeMsg::SafetyFailure`]): the Node
+    /// stopped its children and stays alive, and a restart could sign twice. The payload is the
+    /// first reason reported.
+    SafetyHang(String),
+    /// A child actor failed or terminated: the Node stopped itself, so that an orchestrator can
+    /// restart the process. The payload names the child and its reason.
+    Stopped(String),
+}
+
 pub struct Node {
     metrics: Metrics,
     span: tracing::Span,
+    stopped: watch::Sender<Option<EngineStop>>,
 }
 
 pub struct NodeState {
@@ -42,7 +58,33 @@ pub struct NodeState {
 
 impl Node {
     pub fn new(metrics: Metrics, span: tracing::Span) -> Self {
-        Self { metrics, span }
+        Self {
+            metrics,
+            span,
+            stopped: watch::Sender::new(None),
+        }
+    }
+
+    /// Returns a receiver of the reason why the Node stopped its children.
+    ///
+    /// It holds `None` until the Node enters its safety hang or stops itself after a child's
+    /// failure or termination, and the reason from then on. Its sender is dropped when the Node
+    /// actor exits, so a receiver waiting for a reason returns an error if the Node was stopped
+    /// from outside, for instance through its [`NodeRef`], without one.
+    pub fn stopped(&self) -> watch::Receiver<Option<EngineStop>> {
+        self.stopped.subscribe()
+    }
+
+    /// Records the first reason the Node stops for: a safety hang that follows a liveness stop
+    /// does not replace it, nor the reverse.
+    fn record_stop(&self, stop: EngineStop) {
+        self.stopped.send_if_modified(|current| {
+            if current.is_some() {
+                return false;
+            }
+            *current = Some(stop);
+            true
+        });
     }
 
     pub async fn spawn(self) -> Result<(NodeRef, JoinHandle<()>), ractor::SpawnErr> {
@@ -95,6 +137,7 @@ impl Actor for Node {
 
                 state.safety_hang = true;
                 self.metrics.set_safety_failure();
+                self.record_stop(EngineStop::SafetyHang(reason.clone()));
 
                 // Stop children but not the Node, so the process stays alive for
                 // inspection. The resulting supervisor events are absorbed by the
@@ -148,10 +191,9 @@ impl Actor for Node {
                 // the process cleanly.
                 state.shutting_down = true;
 
-                myself.stop(Some(format!(
-                    "child actor terminated: {} ({reason_str})",
-                    cell.get_id()
-                )));
+                let reason = format!("child actor terminated: {} ({reason_str})", cell.get_id());
+                self.record_stop(EngineStop::Stopped(reason.clone()));
+                myself.stop(Some(reason));
 
                 Ok(())
             }
@@ -180,10 +222,9 @@ impl Actor for Node {
 
                 state.shutting_down = true;
 
-                myself.stop(Some(format!(
-                    "child actor failed: {} ({error})",
-                    cell.get_id()
-                )));
+                let reason = format!("child actor failed: {} ({error})", cell.get_id());
+                self.record_stop(EngineStop::Stopped(reason.clone()));
+                myself.stop(Some(reason));
 
                 Ok(())
             }
@@ -248,17 +289,113 @@ mod tests {
     }
 
     async fn spawn_node_with_child() -> (NodeRef, ActorRef<ChildMsg>, Metrics) {
+        let (node_ref, child_ref, metrics, _) = spawn_watched_node_with_child().await;
+        (node_ref, child_ref, metrics)
+    }
+
+    async fn spawn_watched_node_with_child() -> (
+        NodeRef,
+        ActorRef<ChildMsg>,
+        Metrics,
+        watch::Receiver<Option<EngineStop>>,
+    ) {
         // Use an isolated registry per test so the gauge starts at 0.
         let registry = SharedRegistry::new(Default::default(), None);
         let metrics = Metrics::register(&registry);
 
         let node = Node::new(metrics.clone(), tracing::Span::current());
+        let stopped = node.stopped();
         let (node_ref, _) = node.spawn().await.expect("spawn Node");
 
         let (child_ref, _) = Actor::spawn(None, Child, ()).await.expect("spawn Child");
         child_ref.link(node_ref.get_cell());
 
-        (node_ref, child_ref, metrics)
+        (node_ref, child_ref, metrics, stopped)
+    }
+
+    async fn stop_reason(stopped: &mut watch::Receiver<Option<EngineStop>>) -> Option<EngineStop> {
+        tokio::time::timeout(Duration::from_secs(2), stopped.wait_for(Option::is_some))
+            .await
+            .expect("the Node reports or exits within the timeout")
+            .ok()
+            .and_then(|reason| reason.clone())
+    }
+
+    #[tokio::test]
+    async fn child_failure_reports_a_stop() {
+        let (node, child, _metrics, mut stopped) = spawn_watched_node_with_child().await;
+
+        child
+            .cast(ChildMsg::Panic("liveness test".into()))
+            .expect("cast Panic");
+
+        match stop_reason(&mut stopped).await {
+            Some(EngineStop::Stopped(reason)) => {
+                assert!(reason.contains("liveness test"), "reason was: {reason}")
+            }
+            other => panic!("expected a liveness stop, got {other:?}"),
+        }
+        node.wait(Some(Duration::from_secs(2)))
+            .await
+            .expect("Node should stop within the timeout");
+    }
+
+    #[tokio::test]
+    async fn child_termination_reports_a_stop() {
+        let (node, child, _metrics, mut stopped) = spawn_watched_node_with_child().await;
+
+        child
+            .cast(ChildMsg::Stop("clean shutdown of child".into()))
+            .expect("cast Stop");
+
+        match stop_reason(&mut stopped).await {
+            Some(EngineStop::Stopped(reason)) => {
+                assert!(
+                    reason.contains("clean shutdown of child"),
+                    "reason was: {reason}"
+                )
+            }
+            other => panic!("expected a liveness stop, got {other:?}"),
+        }
+        node.wait(Some(Duration::from_secs(2)))
+            .await
+            .expect("Node should stop within the timeout");
+    }
+
+    #[tokio::test]
+    async fn safety_failure_reports_a_safety_hang_and_keeps_the_first_reason() {
+        let (node, child, _metrics, mut stopped) = spawn_watched_node_with_child().await;
+
+        node.cast(NodeMsg::SafetyFailure("first".into()))
+            .expect("cast first");
+        assert_eq!(
+            stop_reason(&mut stopped).await,
+            Some(EngineStop::SafetyHang("first".into()))
+        );
+
+        node.cast(NodeMsg::SafetyFailure("second".into()))
+            .expect("cast second");
+        child
+            .wait(Some(Duration::from_secs(2)))
+            .await
+            .expect("child should be stopped");
+        sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            *stopped.borrow(),
+            Some(EngineStop::SafetyHang("first".into())),
+            "neither a second safety failure nor the stopped child replaces the reason"
+        );
+
+        node.stop(None);
+    }
+
+    #[tokio::test]
+    async fn a_node_stopped_from_outside_reports_no_reason() {
+        let (node, _child, _metrics, mut stopped) = spawn_watched_node_with_child().await;
+
+        node.stop(None);
+
+        assert_eq!(stop_reason(&mut stopped).await, None);
     }
 
     #[tokio::test]

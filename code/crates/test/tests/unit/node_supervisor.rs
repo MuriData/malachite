@@ -8,7 +8,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use ractor::{Actor, ActorRef};
 use tempfile::TempDir;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use arc_malachitebft_test::codec::proto::ProtobufCodec;
 use arc_malachitebft_test::{Address, Height, Signature, TestContext, Value, Vote};
@@ -16,7 +16,7 @@ use arc_malachitebft_test::{Address, Height, Signature, TestContext, Value, Vote
 use malachitebft_codec::Codec;
 use malachitebft_core_consensus::Input;
 use malachitebft_core_types::{NilOrVal, Round, SignedVote};
-use malachitebft_engine::node::{Node, NodeRef};
+use malachitebft_engine::node::{EngineStop, Node, NodeRef};
 use malachitebft_engine::wal::{Msg as WalMsg, Wal, WalRef, WalWorker};
 use malachitebft_metrics::{Metrics, SharedRegistry};
 
@@ -47,11 +47,20 @@ fn metrics_in_isolated_registry() -> Metrics {
     Metrics::register(&registry)
 }
 
-async fn spawn_node() -> (NodeRef, Metrics) {
+async fn spawn_node() -> (NodeRef, Metrics, watch::Receiver<Option<EngineStop>>) {
     let metrics = metrics_in_isolated_registry();
     let node = Node::new(metrics.clone(), tracing::Span::current());
+    let stopped = node.stopped();
     let (node_ref, _) = node.spawn().await.expect("spawn Node");
-    (node_ref, metrics)
+    (node_ref, metrics, stopped)
+}
+
+async fn stop_reason(stopped: &mut watch::Receiver<Option<EngineStop>>) -> Option<EngineStop> {
+    tokio::time::timeout(Duration::from_secs(5), stopped.wait_for(Option::is_some))
+        .await
+        .expect("the Node reports or exits within the timeout")
+        .ok()
+        .and_then(|reason| reason.clone())
 }
 
 async fn spawn_wal(node: NodeRef, path: std::path::PathBuf) -> (WalRef<TestContext>, WalWorker) {
@@ -85,7 +94,7 @@ async fn wait_gauge(metrics: &Metrics, target: i64, timeout: Duration) -> bool {
 /// stopped, Node itself still alive.
 #[tokio::test]
 async fn wal_worker_thread_panic_triggers_node_safety_hang() {
-    let (node, metrics) = spawn_node().await;
+    let (node, metrics, mut stopped) = spawn_node().await;
 
     let tmp = TempDir::new().expect("tempdir");
     let wal_path = tmp.path().join("wal");
@@ -120,6 +129,12 @@ async fn wal_worker_thread_panic_triggers_node_safety_hang() {
         wait_gauge(&metrics, 1, Duration::from_secs(5)).await,
         "node_safety_failure should flip to 1 after WAL worker panic"
     );
+    match stop_reason(&mut stopped).await {
+        Some(EngineStop::SafetyHang(reason)) => {
+            assert!(reason.contains("WAL"), "reason was: {reason}")
+        }
+        other => panic!("expected a safety hang, got {other:?}"),
+    }
 
     // The worker closed the log as it unwound.
     tokio::time::timeout(Duration::from_secs(5), worker.finished())
@@ -184,7 +199,7 @@ async fn non_wal_child_failure_stops_node_without_touching_safety_gauge() {
         }
     }
 
-    let (node, metrics) = spawn_node().await;
+    let (node, metrics, mut stopped) = spawn_node().await;
     let (child_ref, _) = Actor::spawn(None, FailingChild, ())
         .await
         .expect("spawn child");
@@ -203,4 +218,13 @@ async fn non_wal_child_failure_stops_node_without_touching_safety_gauge() {
         0,
         "liveness path must not flip node_safety_failure"
     );
+    match stop_reason(&mut stopped).await {
+        Some(EngineStop::Stopped(reason)) => {
+            assert!(
+                reason.contains("simulated non-WAL child crash"),
+                "reason was: {reason}"
+            )
+        }
+        other => panic!("expected a liveness stop, got {other:?}"),
+    }
 }

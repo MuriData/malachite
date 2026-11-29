@@ -2,13 +2,14 @@
 //! Provides the application with a channel for receiving messages from consensus.
 
 use tokio::sync::mpsc::Receiver;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use eyre::Result;
 
 use malachitebft_engine::consensus::{ConsensusMsg, ConsensusRef};
 use malachitebft_engine::network::{NetworkMsg, NetworkRef};
-use malachitebft_engine::node::NodeRef;
+use malachitebft_engine::node::{EngineStop, NodeRef};
 use malachitebft_engine::wal::WalWorker;
 
 pub use malachitebft_engine::network::NetworkIdentity;
@@ -32,11 +33,26 @@ pub struct EngineHandle {
     /// be writing to the WAL once the engine has stopped: wait for it before the WAL is opened
     /// again.
     pub wal: Option<WalWorker>,
+    /// Why the Node actor stopped the engine: `None` until it enters its safety hang or stops
+    /// itself after a child's failure, and closed with `None` if the Node was stopped from
+    /// outside. An application whose consensus channel closes waits on it to tell whether a
+    /// restart is safe.
+    pub stopped: watch::Receiver<Option<EngineStop>>,
 }
 
 impl EngineHandle {
-    pub fn new(actor: NodeRef, handle: JoinHandle<()>, wal: Option<WalWorker>) -> Self {
-        Self { actor, handle, wal }
+    pub fn new(
+        actor: NodeRef,
+        handle: JoinHandle<()>,
+        wal: Option<WalWorker>,
+        stopped: watch::Receiver<Option<EngineStop>>,
+    ) -> Self {
+        Self {
+            actor,
+            handle,
+            wal,
+            stopped,
+        }
     }
 }
 
