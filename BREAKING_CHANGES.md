@@ -4,6 +4,7 @@
 
 ### `malachitebft-engine`
 
+- `node::NodeMsg` gained a `ChildEnded` variant, which the Node sends itself to stop after a child's end once the messages already sent to it are handled. Code that matches `NodeMsg` must add an arm.
 - `node::Node` reports why it stopped its children through `Node::stopped`, a receiver of the new `node::EngineStop`. The struct gained a private field, so only `Node::new` builds it.
 - `wal::Wal::spawn` returns `(WalRef<Ctx>, WalWorker)`, the actor with its worker thread, which reports when it has closed the log. `wal::Args` gained a private field, so only `Wal::spawn` builds it.
 - `network::State::Running` gained a `pending_proofs` field, the validator proofs received whose verification has not been reported, which the actor sends to each new subscriber. Code that builds or matches this variant without `..` must add the field.

@@ -150,6 +150,7 @@ mod tests {
                 assert!(reason.contains("wal_append"), "reason was: {reason}");
                 assert!(reason.contains("disk full"), "reason was: {reason}");
             }
+            other => panic!("expected a safety failure, got {other:?}"),
         }
         drop(msgs);
 

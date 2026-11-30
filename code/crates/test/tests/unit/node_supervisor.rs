@@ -76,6 +76,19 @@ async fn spawn_wal(node: NodeRef, path: std::path::PathBuf) -> (WalRef<TestConte
     .expect("spawn Wal")
 }
 
+/// A vote at height 1, which the WAL persists through the codec.
+fn vote() -> Input<TestContext> {
+    Input::Vote(SignedVote::new(
+        Vote::new_prevote(
+            Height::new(1),
+            Round::new(0),
+            NilOrVal::Val(Value::new(100).id()),
+            Address::new([0; 20]),
+        ),
+        Signature::test(),
+    ))
+}
+
 async fn wait_gauge(metrics: &Metrics, target: i64, timeout: Duration) -> bool {
     let deadline = tokio::time::Instant::now() + timeout;
     while tokio::time::Instant::now() < deadline {
@@ -113,16 +126,7 @@ async fn wal_worker_thread_panic_triggers_node_safety_hang() {
     // worker catches the panic and casts `NodeMsg::SafetyFailure` before exiting.
     // We don't await the reply — the panic drops the reply channel.
     let (tx, _rx) = oneshot::channel();
-    let vote = Input::Vote(SignedVote::new(
-        Vote::new_prevote(
-            Height::new(1),
-            Round::new(0),
-            NilOrVal::Val(Value::new(100).id()),
-            Address::new([0; 20]),
-        ),
-        Signature::test(),
-    ));
-    let append = WalMsg::Append(Height::new(1), vote, ractor::RpcReplyPort::from(tx));
+    let append = WalMsg::Append(Height::new(1), vote(), ractor::RpcReplyPort::from(tx));
     wal.cast(append).expect("cast Append");
 
     assert!(
@@ -150,6 +154,89 @@ async fn wal_worker_thread_panic_triggers_node_safety_hang() {
             "Node stopped after WAL thread panic; safety-hang must keep the \
              Node alive for operator inspection"
         ),
+    }
+
+    node.stop(None);
+}
+
+/// A WAL worker that panics while Consensus resets the log at the start of a height must hold
+/// the engine. Consensus stops on a failed reset, which the Node takes for a stop that a restart
+/// cures, so the WAL actor must not fail the reset of a worker that has gone: it reports the
+/// safety failure itself and keeps the reset waiting. The resetter below stands in for
+/// Consensus: it appends an entry that panics the worker, then resets the log and fails if the
+/// reset does.
+#[tokio::test]
+async fn wal_worker_gone_during_a_reset_holds_the_engine() {
+    use ractor::ActorProcessingErr;
+
+    struct Resetter;
+    #[derive(Debug)]
+    struct Run;
+
+    #[async_trait::async_trait]
+    impl Actor for Resetter {
+        type Msg = Run;
+        type State = WalRef<TestContext>;
+        type Arguments = WalRef<TestContext>;
+
+        async fn pre_start(
+            &self,
+            _myself: ActorRef<Run>,
+            wal: WalRef<TestContext>,
+        ) -> Result<WalRef<TestContext>, ActorProcessingErr> {
+            Ok(wal)
+        }
+
+        async fn handle(
+            &self,
+            _myself: ActorRef<Run>,
+            _msg: Run,
+            wal: &mut WalRef<TestContext>,
+        ) -> Result<(), ActorProcessingErr> {
+            let (tx, _rx) = oneshot::channel();
+            wal.cast(WalMsg::Append(Height::new(1), vote(), tx.into()))?;
+            match ractor::call!(wal, WalMsg::Reset, Height::new(2)) {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(e)) => Err(format!("wal reset failed: {e}").into()),
+                Err(e) => Err(format!("wal reset failed: {e}").into()),
+            }
+        }
+    }
+
+    let (node, metrics, mut stopped) = spawn_node().await;
+    let tmp = TempDir::new().expect("tempdir");
+    let (wal, worker) = spawn_wal(node.clone(), tmp.path().join("wal")).await;
+    wal.link(node.get_cell());
+    let _started: Vec<_> = ractor::call!(wal, WalMsg::StartedHeight, Height::new(1))
+        .expect("StartedHeight call")
+        .expect("StartedHeight reply");
+    let (resetter, _) = Actor::spawn(None, Resetter, wal.clone())
+        .await
+        .expect("spawn the resetter");
+    resetter.link(node.get_cell());
+
+    resetter.cast(Run).expect("cast Run");
+
+    match stop_reason(&mut stopped).await {
+        Some(EngineStop::SafetyHang(reason)) => {
+            assert!(reason.contains("WAL"), "reason was: {reason}")
+        }
+        other => panic!("expected a safety hang, got {other:?}"),
+    }
+    tokio::time::timeout(Duration::from_secs(5), worker.finished())
+        .await
+        .expect("the WAL worker should have exited after its panic");
+    assert!(
+        resetter
+            .wait(Some(Duration::from_millis(300)))
+            .await
+            .is_err(),
+        "the reset of a gone worker must wait, not fail"
+    );
+    assert_eq!(metrics.node_safety_failure.get(), 1);
+    match node.wait(Some(Duration::from_millis(200))).await {
+        Err(_) => {}
+        Ok(()) => panic!("Node stopped after the WAL worker died during a reset"),
     }
 
     node.stop(None);

@@ -17,11 +17,25 @@ pub enum NodeMsg {
     /// double-signing. The payload is a human-readable reason for logs.
     ///
     /// NB: this arrives as a message, which ractor polls at lower priority
-    /// than child-termination supervision events. That is safe only because a
-    /// component signalling a safety failure never also self-terminates: the
-    /// WAL actor swallows worker errors and stays alive, and Consensus hangs
-    /// rather than fails — so no liveness event can preempt this one.
+    /// than child-termination supervision events. The Node therefore stops
+    /// for a child's failure or termination only through a [`ChildEnded`]
+    /// message it sends itself, queued behind the safety failures already
+    /// sent to it, so a component that reports a safety failure and then
+    /// fails still leaves the Node in its safety hang. The WAL actor reports
+    /// a worker that has gone and then parks holding its reply, and
+    /// Consensus hangs rather than fails, so neither ends on a liveness path
+    /// for a safety failure.
     SafetyFailure(String),
+    /// A child failed or terminated: the Node stops itself unless a safety
+    /// failure queued before this message put it in its safety hang. Only the
+    /// Node sends it, to itself.
+    ChildEnded(ChildEnded),
+}
+
+/// The end of a child that the [`Node`] stops for, which only the Node builds.
+#[derive(Debug)]
+pub struct ChildEnded {
+    reason: String,
 }
 
 pub type NodeRef = ActorRef<NodeMsg>;
@@ -75,8 +89,11 @@ impl Node {
         self.stopped.subscribe()
     }
 
-    /// Records the first reason the Node stops for: a safety hang that follows a liveness stop
-    /// does not replace it, nor the reverse.
+    /// Records the first reason the Node stops for.
+    ///
+    /// A liveness stop is recorded only as the Node stops itself, after the safety failures
+    /// queued before it, and the Node handles no message after it, so a recorded reason is
+    /// final: an application never reads a stop that later turns into a safety hang.
     fn record_stop(&self, stop: EngineStop) {
         self.stopped.send_if_modified(|current| {
             if current.is_some() {
@@ -85,6 +102,15 @@ impl Node {
             *current = Some(stop);
             true
         });
+    }
+
+    /// Stops the Node for a child's end once the messages already sent to it have been handled.
+    ///
+    /// Ractor handles supervision events before messages, so stopping at once would drop a
+    /// safety failure that the child, or another component, reported before the child ended.
+    fn stop_after_queued(myself: &NodeRef, reason: String) -> Result<(), ActorProcessingErr> {
+        myself.cast(NodeMsg::ChildEnded(ChildEnded { reason }))?;
+        Ok(())
     }
 
     pub async fn spawn(self) -> Result<(NodeRef, JoinHandle<()>), ractor::SpawnErr> {
@@ -146,6 +172,21 @@ impl Actor for Node {
 
                 Ok(())
             }
+
+            NodeMsg::ChildEnded(ChildEnded { reason }) => {
+                if state.safety_hang {
+                    info!(
+                        reason = %reason,
+                        "Child ended after a safety failure reported before it: staying in safety-hang"
+                    );
+                    return Ok(());
+                }
+
+                self.record_stop(EngineStop::Stopped(reason.clone()));
+                myself.stop(Some(reason));
+
+                Ok(())
+            }
         }
     }
 
@@ -192,10 +233,7 @@ impl Actor for Node {
                 state.shutting_down = true;
 
                 let reason = format!("child actor terminated: {} ({reason_str})", cell.get_id());
-                self.record_stop(EngineStop::Stopped(reason.clone()));
-                myself.stop(Some(reason));
-
-                Ok(())
+                Self::stop_after_queued(&myself, reason)
             }
 
             SupervisionEvent::ActorFailed(cell, error) => {
@@ -223,10 +261,7 @@ impl Actor for Node {
                 state.shutting_down = true;
 
                 let reason = format!("child actor failed: {} ({error})", cell.get_id());
-                self.record_stop(EngineStop::Stopped(reason.clone()));
-                myself.stop(Some(reason));
-
-                Ok(())
+                Self::stop_after_queued(&myself, reason)
             }
 
             SupervisionEvent::ProcessGroupChanged(_) => Ok(()),
@@ -256,6 +291,9 @@ mod tests {
     enum ChildMsg {
         Panic(String),
         Stop(String),
+        /// Report a safety failure to the Node, then fail, as a component whose failed
+        /// operation both reports and errors.
+        ReportThenPanic(NodeRef, String),
     }
 
     #[async_trait]
@@ -283,6 +321,10 @@ mod tests {
                 ChildMsg::Stop(reason) => {
                     myself.stop(Some(reason));
                     Ok(())
+                }
+                ChildMsg::ReportThenPanic(node, reason) => {
+                    node.cast(NodeMsg::SafetyFailure(reason.clone()))?;
+                    Err(eyre::eyre!("{reason}").into())
                 }
             }
         }
@@ -385,6 +427,36 @@ mod tests {
             Some(EngineStop::SafetyHang("first".into())),
             "neither a second safety failure nor the stopped child replaces the reason"
         );
+
+        node.stop(None);
+    }
+
+    #[tokio::test]
+    async fn a_safety_failure_reported_before_a_child_fails_holds_the_node() {
+        let (node, child, metrics, mut stopped) = spawn_watched_node_with_child().await;
+
+        child
+            .cast(ChildMsg::ReportThenPanic(
+                node.clone(),
+                "WAL worker gone".into(),
+            ))
+            .expect("cast ReportThenPanic");
+
+        assert_eq!(
+            stop_reason(&mut stopped).await,
+            Some(EngineStop::SafetyHang("WAL worker gone".into())),
+            "the child's failure, handled first, must not stop the Node for liveness"
+        );
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            *stopped.borrow(),
+            Some(EngineStop::SafetyHang("WAL worker gone".into()))
+        );
+        assert_eq!(metrics.node_safety_failure.get(), 1);
+        match node.wait(Some(Duration::from_millis(200))).await {
+            Err(_) => {}
+            Ok(()) => panic!("Node must stay in its safety hang"),
+        }
 
         node.stop(None);
     }

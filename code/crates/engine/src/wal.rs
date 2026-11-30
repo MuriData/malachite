@@ -12,7 +12,7 @@ use malachitebft_core_types::{Context, Height};
 use malachitebft_metrics::SharedRegistry;
 use malachitebft_wal as wal;
 
-use crate::node::NodeRef;
+use crate::node::{NodeMsg, NodeRef};
 
 mod entry;
 mod iter;
@@ -118,6 +118,8 @@ pub struct Args<Codec> {
 pub struct State<Ctx: Context> {
     height: Ctx::Height,
     wal_sender: mpsc::Sender<self::thread::WalMsg<Ctx>>,
+    /// The Node, told of a safety failure when the worker thread has gone.
+    node: NodeRef,
     _handle: std::thread::JoinHandle<()>,
 }
 
@@ -180,6 +182,27 @@ where
         Ok(())
     }
 
+    /// Reports that the worker thread has gone and parks the actor for good, holding
+    /// `reply_to`.
+    ///
+    /// The worker died before or during the operation, so the log is in an unknown state and a
+    /// restart could sign twice. Dropping `reply_to` would fail the caller, and Consensus stops
+    /// on a failed WAL reset or fetch, which the Node takes for a stop that a restart cures, and
+    /// it would do so before the safety failure reached the Node. Holding it keeps the caller
+    /// waiting until the engine is killed.
+    async fn worker_gone<T>(
+        state: &State<Ctx>,
+        reply_to: WalReply<T>,
+    ) -> Result<(), ActorProcessingErr> {
+        error!("WAL worker has gone: reporting a safety failure");
+        // The Node is gone only if the engine is, and then nothing waits for the reply.
+        let _ = state
+            .node
+            .cast(NodeMsg::SafetyFailure("WAL worker gone".to_string()));
+        let _reply_to = reply_to;
+        match std::future::pending::<std::convert::Infallible>().await {}
+    }
+
     async fn reset(
         &self,
         state: &mut State<Ctx>,
@@ -188,12 +211,18 @@ where
     ) -> Result<(), ActorProcessingErr> {
         let (tx, rx) = oneshot::channel();
 
-        state
+        if state
             .wal_sender
             .send(self::thread::WalMsg::Reset(height, tx))
-            .await?;
+            .await
+            .is_err()
+        {
+            return Self::worker_gone(state, reply_to).await;
+        }
 
-        let result = rx.await?;
+        let Ok(result) = rx.await else {
+            return Self::worker_gone(state, reply_to).await;
+        };
 
         reply_to
             .send(result)
@@ -210,12 +239,18 @@ where
     ) -> Result<(), ActorProcessingErr> {
         let (tx, rx) = oneshot::channel();
 
-        state
+        if state
             .wal_sender
             .send(self::thread::WalMsg::StartedHeight(height, tx))
-            .await?;
+            .await
+            .is_err()
+        {
+            return Self::worker_gone(state, reply_to).await;
+        }
 
-        let to_replay = rx.await?;
+        let Ok(to_replay) = rx.await else {
+            return Self::worker_gone(state, reply_to).await;
+        };
 
         reply_to
             .send(to_replay)
@@ -232,12 +267,18 @@ where
     ) -> Result<(), ActorProcessingErr> {
         let (tx, rx) = oneshot::channel();
 
-        state
+        if state
             .wal_sender
             .send(self::thread::WalMsg::Append(entry, tx))
-            .await?;
+            .await
+            .is_err()
+        {
+            return Self::worker_gone(state, reply_to).await;
+        }
 
-        let result = rx.await?;
+        let Ok(result) = rx.await else {
+            return Self::worker_gone(state, reply_to).await;
+        };
 
         reply_to
             .send(result)
@@ -253,12 +294,18 @@ where
     ) -> Result<(), ActorProcessingErr> {
         let (tx, rx) = oneshot::channel();
 
-        state
+        if state
             .wal_sender
             .send(self::thread::WalMsg::Flush(tx))
-            .await?;
+            .await
+            .is_err()
+        {
+            return Self::worker_gone(state, reply_to).await;
+        }
 
-        let result = rx.await?;
+        let Ok(result) = rx.await else {
+            return Self::worker_gone(state, reply_to).await;
+        };
 
         reply_to
             .send(result)
@@ -302,13 +349,14 @@ where
             log,
             args.codec,
             rx,
-            args.node,
+            args.node.clone(),
             args.running,
         );
 
         Ok(State {
             height: Ctx::Height::ZERO,
             wal_sender: tx,
+            node: args.node,
             _handle: handle,
         })
     }
