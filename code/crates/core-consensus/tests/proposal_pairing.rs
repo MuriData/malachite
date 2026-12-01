@@ -109,6 +109,7 @@ fn start_height(validators: &[Validator], is_restart: bool) -> Input<TestContext
         is_restart,
         None,
         Default::default(),
+        false,
     )
 }
 

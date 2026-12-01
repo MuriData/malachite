@@ -124,6 +124,7 @@ fn replay(
             true,
             None,
             Default::default(),
+            false,
         )],
         cap,
         metrics,
@@ -166,7 +167,14 @@ fn restart_with_polka_certificate() {
     // Ordered consensus inputs to v3 before the crash.
     let inputs: Vec<Input<TestContext>> = vec![
         // Enter h=1, r=0.
-        Input::StartHeight(Height::new(1), vs.clone(), false, None, Default::default()),
+        Input::StartHeight(
+            Height::new(1),
+            vs.clone(),
+            false,
+            None,
+            Default::default(),
+            false,
+        ),
         // Propose timer at r=0 fires: v3 prevotes nil at r=0.
         Input::TimeoutElapsed(Timeout::propose(Round::new(0))),
         // Peers' Precommit RoundCertificate(r=0, nil) carries 2f+1 precommits
@@ -300,7 +308,14 @@ fn restart_with_round_certificate() {
     let vs = ValidatorSet::new(validators.clone());
 
     let inputs: Vec<Input<TestContext>> = vec![
-        Input::StartHeight(Height::new(1), vs.clone(), false, None, Default::default()),
+        Input::StartHeight(
+            Height::new(1),
+            vs.clone(),
+            false,
+            None,
+            Default::default(),
+            false,
+        ),
         Input::TimeoutElapsed(Timeout::propose(Round::new(0))),
         // 2f+1 Precommits for nil at r=0 delivered as a single RoundCertificate.
         Input::RoundCertificate(RoundCertificate::new_from_votes(
@@ -403,7 +418,14 @@ fn restart_with_far_ahead_round_certificate() {
     drive(
         &mut state_normal,
         vec![
-            Input::StartHeight(Height::new(1), vs.clone(), false, None, Default::default()),
+            Input::StartHeight(
+                Height::new(1),
+                vs.clone(),
+                false,
+                None,
+                Default::default(),
+                false,
+            ),
             // Propose timer at r=0 fires: v3 prevotes nil at r=0.
             Input::TimeoutElapsed(Timeout::propose(Round::new(0))),
             // f+1 prevotes at the far round skip v3 straight there from r=0.

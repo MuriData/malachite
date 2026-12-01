@@ -52,7 +52,7 @@ fn start_height_with_policy(
             false,
             None,
             vote_extension_policy
-        ),
+        , false),
         state: state,
         metrics: metrics,
         with: effect => counters.handle(effect)
@@ -609,7 +609,7 @@ fn same_height_reset_preserves_required_vote_extension_policy() {
     let validator_set = state.validator_set().clone();
     let vote_extension_policy = state.vote_extension_policy;
 
-    state.reset_and_start_height(height, validator_set, None, vote_extension_policy);
+    state.reset_and_start_height(height, validator_set, None, vote_extension_policy, false);
 
     assert_eq!(
         state.vote_extension_policy,

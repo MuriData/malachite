@@ -114,6 +114,7 @@ fn started_state() -> (Vec<Validator>, State<TestContext>, Metrics, EffectCounts
             false,
             None,
             Default::default(),
+            false,
         ),
     );
 
@@ -379,6 +380,7 @@ fn same_height_restart_allows_the_same_certificate_again() {
             true,
             None,
             Default::default(),
+            false,
         ),
     );
 

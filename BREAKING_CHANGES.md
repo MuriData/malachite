@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### `malachitebft-core-types`
+
+- `HeightParams` gained an `observer: bool` field, which makes a node in the validator set neither propose nor vote at the height. `HeightParams::new` sets it to `false`; code that builds the struct with a literal must add the field.
+
+### `malachitebft-core-consensus`
+
+- `Input::StartHeight` gained a sixth field, the height's `observer` flag, and `State::reset_and_start_height` takes it as a fifth argument. Code that builds or matches this variant without `..` must add it.
+
 ### `malachitebft-engine`
 
 - `node::NodeMsg` gained a `ChildEnded` variant, which the Node sends itself to stop after a child's end once the messages already sent to it are handled. Code that matches `NodeMsg` must add an arm.

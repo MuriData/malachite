@@ -221,6 +221,7 @@ fn consensus_proposed_values_are_bounded_per_round() {
         false,
         None,
         Default::default(),
+        false,
     )];
     // Flood distinct values for the same (height, round) from the consensus path.
     for value in 0..(MAX_PROPOSALS_PER_ROUND as u64 + 5) {
@@ -275,6 +276,7 @@ fn assert_reproposal_emits_value_prevote(order: ReproposalInputOrder) {
         false,
         None,
         Default::default(),
+        false,
     )];
     inputs.extend((0..MAX_PROPOSALS_PER_ROUND as u64).map(|filler_value| {
         Input::Proposal(signed_proposal(
@@ -377,6 +379,7 @@ fn assert_reproposal_emits_value_prevote(order: ReproposalInputOrder) {
         true,
         None,
         Default::default(),
+        false,
     )];
     replay_inputs.extend(captured.wal.iter().cloned());
     replay_inputs.push(Input::TimeoutElapsed(Timeout::propose(proposal_round)));
@@ -428,6 +431,7 @@ fn sync_proposed_values_bypass_the_bound() {
         false,
         None,
         Default::default(),
+        false,
     )];
     // Fill the (height, round) bucket from the consensus path.
     for value in 0..(MAX_PROPOSALS_PER_ROUND as u64) {
@@ -479,6 +483,7 @@ fn sync_value_stored_beyond_cap_pairs_with_later_same_round_proposal() {
         false,
         None,
         Default::default(),
+        false,
     )];
     inputs.extend((0..MAX_PROPOSALS_PER_ROUND as u64).map(|filler_value| {
         Input::Proposal(signed_proposal(
@@ -552,6 +557,7 @@ fn value_matching_only_a_nil_proposal_of_another_round_is_dropped() {
         false,
         None,
         Default::default(),
+        false,
     )];
     inputs
         .extend((0..MAX_PROPOSALS_PER_ROUND as u64).map(|filler_value| {
@@ -592,6 +598,7 @@ fn proposed_values_with_polkas_at_other_rounds_preserve_source_bound() {
         false,
         None,
         Default::default(),
+        false,
     )];
     // Fill the (height, round) bucket from the consensus path.
     for value in 0..(MAX_PROPOSALS_PER_ROUND as u64) {
@@ -676,6 +683,7 @@ fn proposed_value_uses_deterministic_polka_round_across_certificate_orders() {
             false,
             None,
             Default::default(),
+            false,
         )];
 
         inputs.extend((0..MAX_PROPOSALS_PER_ROUND as u64).map(|value| {
@@ -739,6 +747,7 @@ fn polka_certified_value_uses_full_certificate_round_bucket_after_replay() {
         false,
         None,
         Default::default(),
+        false,
     )];
     setup_inputs.extend((0..MAX_PROPOSALS_PER_ROUND as u64).map(|value| {
         Input::ProposedValue(proposed_value(proposer, 0, value), ValueOrigin::Consensus)
@@ -772,6 +781,7 @@ fn polka_certified_value_uses_full_certificate_round_bucket_after_replay() {
         true,
         None,
         Default::default(),
+        false,
     )];
     replay_inputs.extend(captured.wal.iter().cloned());
     let mut replay_state = make_state(
@@ -830,6 +840,7 @@ fn valid_redelivery_updates_matching_full_entry_when_source_round_is_full() {
         false,
         None,
         Default::default(),
+        false,
     )];
     inputs.extend((0..MAX_PROPOSALS_PER_ROUND as u64).map(|filler_value| {
         Input::Proposal(signed_proposal(
@@ -905,6 +916,7 @@ fn polka_certified_value_is_admitted_when_redelivered_after_the_certificate() {
         false,
         None,
         Default::default(),
+        false,
     )];
     // Fill the (height, round) bucket from the consensus path.
     for value in 0..(MAX_PROPOSALS_PER_ROUND as u64) {
@@ -973,6 +985,7 @@ fn assert_polka_certified_proposal_cap_behavior(certificate_round: u32, expected
         false,
         None,
         Default::default(),
+        false,
     )];
     // Fill the (height, round) bucket with distinct proposals from the round-0 proposer.
     inputs.extend(
@@ -1056,6 +1069,7 @@ fn flooding_proposals_records_at_most_one_evidence_pair() {
         false,
         None,
         Default::default(),
+        false,
     )];
     inputs.extend(
         (0..(MAX_PROPOSALS_PER_ROUND as u64 + 8))
@@ -1119,6 +1133,7 @@ fn proposal_evidence_and_wal_are_capped_per_validator() {
             false,
             None,
             Default::default(),
+            false,
         ),
         Input::Proposal(first.clone()),
         Input::Proposal(first),
@@ -1152,6 +1167,7 @@ fn proposal_evidence_and_wal_are_capped_per_validator() {
         true,
         None,
         Default::default(),
+        false,
     )];
     replay_inputs.extend(wal_proposals.into_iter().map(Input::Proposal));
     let _ = drive(&mut replay_state, replay_inputs);

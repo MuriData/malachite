@@ -53,6 +53,7 @@ where
             is_restart,
             target_time,
             vote_extension_policy,
+            observer,
         ) => {
             reset_and_start_height(
                 co,
@@ -63,6 +64,7 @@ where
                 is_restart,
                 target_time,
                 vote_extension_policy,
+                observer,
             )
             .await
         }

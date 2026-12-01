@@ -203,7 +203,7 @@ fn sync_decision_path_verifies_commit_certificate_once() {
 
     // Step 1: Start height
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -309,7 +309,7 @@ fn sync_value_response_rejects_missing_extensions_when_policy_is_required() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -397,7 +397,7 @@ fn sync_value_response_rejects_present_extensions_when_policy_is_disabled() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Disabled),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Disabled, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -482,7 +482,7 @@ fn sync_value_response_skips_cert_verified_sync_value_when_already_decided() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -575,7 +575,7 @@ fn sync_value_response_emits_cert_verified_sync_value_when_not_decided() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -644,7 +644,7 @@ fn sync_value_response_delegates_extension_checks_to_the_certificate_effect() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -737,7 +737,7 @@ fn sync_value_response_rejects_when_application_rejects_an_extension() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Required, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -814,7 +814,7 @@ fn sync_value_response_skips_application_check_when_disabled_and_bare() {
     };
 
     run(process!(
-        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Disabled),
+        input: Input::StartHeight(height, vs, false, None, VoteExtensionPolicy::Disabled, false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)

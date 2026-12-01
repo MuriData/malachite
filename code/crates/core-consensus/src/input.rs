@@ -22,6 +22,8 @@ where
     /// Start consensus for the given height with an optional validator set update.
     /// The boolean indicates whether this is a restart of consensus for the given height.
     /// The optional Duration is the target time for this height.
+    /// The last boolean tells whether this node only observes the height, neither proposing nor
+    /// voting although it is in the validator set (`HeightParams::observer`).
     ///
     /// **Not persisted**: engine-layer envelope; the host rebuilds the parameters on every
     /// restart, so persisting them is unnecessary.
@@ -41,6 +43,7 @@ where
         bool,
         Option<Duration>,
         VoteExtensionPolicy,
+        bool,
     ),
 
     /// Process a vote received over the network.

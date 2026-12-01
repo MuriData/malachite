@@ -522,9 +522,10 @@ where
                     .send(|| Event::StartedHeight(height, is_restart));
 
                 // Determine if this node is an active validator for this height.
-                // Mirrors ConsensusState::is_active_validator(): both `enabled` and
-                // validator set membership must hold.
+                // Mirrors ConsensusState::is_active_validator(): `enabled`, a height the
+                // application does not observe, and validator set membership must all hold.
                 state.is_validator = self.params.enabled
+                    && !params.observer
                     && params
                         .validator_set
                         .get_by_address(&self.params.address)
@@ -578,6 +579,7 @@ where
                             is_restart,
                             params.target_time,
                             params.vote_extension_policy,
+                            params.observer,
                         ),
                     ),
                     |e| format!("starting height {height} failed: {e}"),
@@ -2177,7 +2179,14 @@ mod tests {
         };
 
         processed(process!(
-            input: Input::StartHeight(height, validator_set, false, None, VoteExtensionPolicy::Disabled),
+            input: Input::StartHeight(
+                height,
+                validator_set,
+                false,
+                None,
+                VoteExtensionPolicy::Disabled,
+                false,
+            ),
             state: &mut state,
             metrics: &metrics,
             with: effect => handle_effect(effect)

@@ -17,6 +17,15 @@ pub struct HeightParams<Ctx: Context> {
 
     /// Vote-extension verification policy for this height.
     pub vote_extension_policy: VoteExtensionPolicy,
+
+    /// Whether this node only observes the height although its address is in the validator
+    /// set: it neither proposes nor votes, and follows the height as a node outside the set
+    /// does, deciding it from the votes it receives or by sync.
+    ///
+    /// An application sets it at a height where its signer would refuse every message, such as
+    /// one below what a signing record covers after the record was lost. Signing there would
+    /// fail, and a node that cannot sign must not hold up its own progress by trying.
+    pub observer: bool,
 }
 
 impl<Ctx: Context> HeightParams<Ctx> {
@@ -31,6 +40,7 @@ impl<Ctx: Context> HeightParams<Ctx> {
             timeouts,
             target_time,
             vote_extension_policy: VoteExtensionPolicy::default(),
+            observer: false,
         }
     }
 

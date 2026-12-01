@@ -68,7 +68,7 @@ fn drive_to_finalization(
     let target_time = Some(Duration::from_secs(3600));
 
     run(process!(
-        input: Input::StartHeight(Height::new(1), vs, false, target_time, Default::default()),
+        input: Input::StartHeight(Height::new(1), vs, false, target_time, Default::default(), false),
         state: state,
         metrics: metrics,
         with: effect => handle_effect(effect)
@@ -287,7 +287,7 @@ fn distinct_value_proposals_are_recorded_as_evidence_before_any_value_arrives() 
     let mut state = make_state_with_payload(&validators, me, payload);
 
     run(process!(
-        input: Input::StartHeight(Height::new(1), validator_set, false, None, Default::default()),
+        input: Input::StartHeight(Height::new(1), validator_set, false, None, Default::default(), false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -344,7 +344,7 @@ fn distinct_value_proposals_are_recorded_as_evidence_when_only_one_value_arrives
     let mut state = make_state_with_payload(&validators, me, payload);
 
     run(process!(
-        input: Input::StartHeight(Height::new(1), validator_set, false, None, Default::default()),
+        input: Input::StartHeight(Height::new(1), validator_set, false, None, Default::default(), false),
         state: &mut state,
         metrics: &metrics,
         with: effect => handle_effect(effect)
@@ -533,7 +533,7 @@ fn start_height_during_finalization_period_flushes_finalize_with_evidence() {
     let mut finalize_evidence_empty = None;
 
     run(process!(
-        input: Input::StartHeight(new_height, new_vs, false, None, Default::default()),
+        input: Input::StartHeight(new_height, new_vs, false, None, Default::default(), false),
         state: &mut state,
         metrics: &metrics,
         with: effect => {

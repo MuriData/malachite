@@ -117,6 +117,10 @@ where
     /// instead of asking the application for a fresh extension on a precommit
     /// that was already signed, logged, and published.
     recovered_vote_extensions: BTreeMap<(Round, ValueId<Ctx>), SignedExtension<Ctx>>,
+
+    /// Whether this node only observes the current height, as the application asked when it
+    /// started the height: it neither proposes nor votes although it is in the validator set.
+    observer: bool,
 }
 
 impl<Ctx> State<Ctx>
@@ -154,6 +158,7 @@ where
             replaying_wal: false,
             finalization_period: false,
             recovered_vote_extensions: BTreeMap::new(),
+            observer: false,
         }
     }
 
@@ -510,6 +515,7 @@ where
         validator_set: Ctx::ValidatorSet,
         target_time: Option<Duration>,
         vote_extension_policy: VoteExtensionPolicy,
+        observer: bool,
     ) {
         let previous_height = self.height();
         let previous_vote_extension_policy = self.vote_extension_policy;
@@ -531,6 +537,7 @@ where
         self.height_start_time = Some(Instant::now());
         self.finalization_period = false;
         self.recovered_vote_extensions.clear();
+        self.observer = observer;
 
         self.driver.move_to_height(height, validator_set);
     }
@@ -619,9 +626,11 @@ where
     ///
     /// Returns true only if:
     /// - Consensus is enabled in the configuration, AND
+    /// - The application did not start the current height with this node as an observer, AND
     /// - This node is present in the current validator set
     pub fn is_active_validator(&self) -> bool {
         self.params.enabled
+            && !self.observer
             && self
                 .validator_set()
                 .get_by_address(self.address())

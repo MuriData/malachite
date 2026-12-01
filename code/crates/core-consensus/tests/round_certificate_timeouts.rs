@@ -125,6 +125,7 @@ fn started_state_with_policy(
             false,
             None,
             vote_extension_policy,
+            false,
         ),
     );
 

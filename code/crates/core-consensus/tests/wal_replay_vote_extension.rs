@@ -57,7 +57,7 @@ fn start_required_height(
             false,
             None,
             VoteExtensionPolicy::Required
-        ),
+        , false),
         state: state,
         metrics: metrics,
         with: effect => handle_effect(effect, cap)
@@ -266,7 +266,13 @@ fn height_reset_clears_recovered_vote_extensions() {
         .is_some());
 
     let vs = ValidatorSet::new(validators.clone());
-    state.reset_and_start_height(Height::new(1), vs, None, VoteExtensionPolicy::Required);
+    state.reset_and_start_height(
+        Height::new(1),
+        vs,
+        None,
+        VoteExtensionPolicy::Required,
+        false,
+    );
 
     assert!(state
         .recovered_vote_extension(Round::new(0), &value_id)

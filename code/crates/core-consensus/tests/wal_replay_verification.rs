@@ -176,7 +176,7 @@ fn start_height(
             false,
             Some(Duration::from_secs(3600)),
             policy
-        ),
+        , false),
         state: state,
         metrics: metrics,
         with: effect => harness.handle(effect)

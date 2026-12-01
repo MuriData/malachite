@@ -94,6 +94,7 @@ fn start_height(validators: &[Validator]) -> Input<TestContext> {
         false,
         None,
         Default::default(),
+        false,
     )
 }
 
