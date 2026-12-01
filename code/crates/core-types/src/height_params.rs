@@ -25,6 +25,11 @@ pub struct HeightParams<Ctx: Context> {
     /// An application sets it at a height where its signer would refuse every message, such as
     /// one below what a signing record covers after the record was lost. Signing there would
     /// fail, and a node that cannot sign must not hold up its own progress by trying.
+    ///
+    /// The engine resets the write-ahead log at an observed height, as it does for a node
+    /// outside the validator set, dropping what an earlier run signed there. So an application
+    /// must observe only a height where no later run signs either: a later start of the height as
+    /// a validator would not replay those messages and could sign conflicting ones.
     pub observer: bool,
 }
 
