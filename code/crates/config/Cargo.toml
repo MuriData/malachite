@@ -17,7 +17,7 @@ workspace = true
 
 [dependencies]
 bytesize = { workspace = true, features = ["serde"] }
-humantime-serde = { workspace = true }
+jiff = { workspace = true }
 multiaddr = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }

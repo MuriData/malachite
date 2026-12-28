@@ -4,6 +4,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use bytesize::ByteSize;
+use jiff::fmt::serde::unsigned_duration::friendly::compact as duration;
 use multiaddr::Multiaddr;
 use serde::{Deserialize, Serialize};
 
@@ -212,12 +213,12 @@ pub struct DiscoveryConfig {
     /// After any inbound connection from an IP closes, new inbound connections are rejected
     /// until this duration has elapsed. Persistent peer IPs are exempt.
     #[serde(default = "discovery::default_ip_throttle_duration")]
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "duration::required")]
     pub ip_throttle_duration: Duration,
 
     /// Ephemeral connection timeout
     #[serde(default)]
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "duration::required")]
     pub ephemeral_connection_timeout: Duration,
 
     #[serde(default = "discovery::default_dial_max_retries")]
@@ -637,7 +638,7 @@ pub mod mempool_load {
     #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
     pub struct UniformLoadConfig {
         /// Interval at which to generate load
-        #[serde(with = "humantime_serde")]
+        #[serde(with = "duration::required")]
         pub interval: Duration,
 
         /// Number of transactions to generate
@@ -689,11 +690,11 @@ pub struct ValueSyncConfig {
     pub enabled: bool,
 
     /// Interval at which to update other peers of our status
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "duration::required")]
     pub status_update_interval: Duration,
 
     /// Timeout duration for sync requests
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "duration::required")]
     pub request_timeout: Duration,
 
     /// Maximum size of a request
@@ -710,7 +711,7 @@ pub struct ValueSyncConfig {
     pub scoring_strategy: ScoringStrategy,
 
     /// Threshold for considering a peer inactive
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "duration::required")]
     pub inactive_threshold: Duration,
 
     /// Maximum number of decided values to request in a single batch
@@ -718,7 +719,7 @@ pub struct ValueSyncConfig {
 
     /// Rolling window over which inbound value requests from each peer are counted
     #[serde(
-        with = "humantime_serde",
+        with = "duration::required",
         default = "default_inbound_request_rate_limit_window"
     )]
     pub inbound_request_rate_limit_window: Duration,
@@ -929,14 +930,14 @@ pub struct TestConfig {
     pub max_block_size: ByteSize,
     pub txs_per_part: usize,
     pub time_allowance_factor: f32,
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "duration::required")]
     pub exec_time_per_tx: Duration,
     pub max_retain_blocks: usize,
     #[serde(default)]
     pub vote_extensions: VoteExtensionsConfig,
     #[serde(default)]
     pub stable_block_times: bool,
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "duration::optional")]
     pub target_time: Option<Duration>,
 }
 
@@ -1031,6 +1032,25 @@ impl fmt::Display for LogFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durations_preserve_subsecond_values_and_optional_targets() {
+        let mut fields = serde_json::to_value(TestConfig::default()).unwrap();
+        fields.as_object_mut().unwrap().remove("target_time");
+        fields["exec_time_per_tx"] = serde_json::json!("500us");
+        let parsed: TestConfig = serde_json::from_value(fields.clone()).unwrap();
+        assert_eq!(parsed.exec_time_per_tx, Duration::from_micros(500));
+        assert_eq!(parsed.target_time, None);
+
+        fields["target_time"] = serde_json::json!("1s 250ms");
+        let parsed: TestConfig = serde_json::from_value(fields.clone()).unwrap();
+        assert_eq!(parsed.target_time, Some(Duration::from_millis(1250)));
+        let serialized = toml::to_string(&parsed).unwrap();
+        assert_eq!(toml::from_str::<TestConfig>(&serialized).unwrap(), parsed);
+
+        fields["target_time"] = serde_json::json!("-1s");
+        assert!(serde_json::from_value::<TestConfig>(fields).is_err());
+    }
 
     #[test]
     fn discovery_config_deserializes_without_max_peers_per_response() {
