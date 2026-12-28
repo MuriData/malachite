@@ -8,7 +8,6 @@ use std::io;
 use std::time::Duration;
 
 use arc_malachitebft_network::validator_proof::{Behaviour, Event};
-use async_trait::async_trait;
 use asynchronous_codec::{FramedRead, FramedWrite};
 use bytes::Bytes;
 use libp2p::futures::channel::oneshot;
@@ -226,7 +225,6 @@ fn oversized_framing() -> UviBytes {
     framing
 }
 
-#[async_trait]
 impl request_response::Codec for OversizedCodec {
     type Protocol = libp2p::StreamProtocol;
     type Request = Bytes;
@@ -792,7 +790,6 @@ async fn mutual_dial_with_strict_duplicate_peer_keeps_connections_open() {
 #[derive(Clone, Default)]
 struct PlainCodec;
 
-#[async_trait]
 impl request_response::Codec for PlainCodec {
     type Protocol = libp2p::StreamProtocol;
     type Request = Bytes;

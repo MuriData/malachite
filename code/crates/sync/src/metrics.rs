@@ -3,17 +3,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
-use malachitebft_metrics::prometheus::encoding::{
-    EncodeLabelSet, EncodeLabelValue, LabelValueEncoder,
-};
-use malachitebft_metrics::prometheus::metrics::counter::Counter;
-use malachitebft_metrics::prometheus::metrics::family::Family;
-use malachitebft_metrics::prometheus::metrics::gauge::Gauge;
-use malachitebft_metrics::prometheus::metrics::histogram::{exponential_buckets, Histogram};
 use malachitebft_metrics::SharedRegistry;
-
-// Make prometheus_client available for the EncodeLabelSet derive macro.
-use malachitebft_metrics::prometheus as prometheus_client;
+use prometheus_client::encoding::{EncodeLabelSet, EncodeLabelValue, LabelValueEncoder};
+use prometheus_client::metrics::counter::Counter;
+use prometheus_client::metrics::family::Family;
+use prometheus_client::metrics::gauge::Gauge;
+use prometheus_client::metrics::histogram::{exponential_buckets, Histogram};
 
 use crate::{InboundFailureReason, InboundRequestId, OutboundFailureReason, OutboundRequestId};
 
@@ -289,8 +284,8 @@ impl Metrics {
 
     #[cfg(test)]
     pub(crate) fn value_server_latency_observation_count(&self) -> u64 {
-        use malachitebft_metrics::prometheus::encoding::text::encode;
         use malachitebft_metrics::Registry;
+        use prometheus_client::encoding::text::encode;
 
         let mut registry = Registry::default();
         registry.register(

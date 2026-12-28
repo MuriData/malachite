@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 malachitebft-discovery = { workspace = true }
 malachitebft-metrics = { workspace = true }
+prometheus-client = { workspace = true }
 malachitebft-peer = { workspace = true }
 malachitebft-sync = { workspace = true }
 bytes = { workspace = true }
@@ -28,7 +29,6 @@ itertools = { workspace = true }
 libp2p = { workspace = true }
 libp2p-broadcast = { workspace = true }
 libp2p-gossipsub = { workspace = true, features = ["metrics"] }
-async-trait = { workspace = true }
 asynchronous-codec = { workspace = true }
 seahash = { workspace = true }
 serde = { workspace = true }
@@ -40,4 +40,4 @@ unsigned-varint = { workspace = true }
 [dev-dependencies]
 malachitebft-discovery = { workspace = true, features = ["test-utils"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time", "test-util"] }
-libp2p-stream = "0.4.0-alpha"
+libp2p-stream = "0.5.0-alpha"

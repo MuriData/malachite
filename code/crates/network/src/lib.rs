@@ -530,14 +530,16 @@ fn sync_subscribe_reannounce_on_close(enable_sync: bool, num_established: u32) -
     enable_sync && num_established > 0
 }
 
-fn reannounce_sync_subscription(swarm: &mut swarm::Swarm<Behaviour>, config: &Config) {
-    if let Err(e) = pubsub::subscribe(
-        swarm,
-        PubSubProtocol::Broadcast,
-        &[Channel::Sync],
-        &config.channel_names,
-    ) {
-        error!("Error re-announcing Sync subscribe: {e}");
+fn reannounce_sync_subscription(
+    swarm: &mut swarm::Swarm<Behaviour>,
+    config: &Config,
+    peer: libp2p::PeerId,
+) {
+    let topic = Channel::Sync.to_broadcast_topic(&config.channel_names);
+    if let Some(broadcast) = swarm.behaviour_mut().broadcast.as_mut() {
+        if !broadcast.announce(&peer, topic) {
+            debug!("Sync subscription no longer active for {peer}");
+        }
     }
 }
 
@@ -925,7 +927,7 @@ async fn handle_swarm_event(
             }
 
             if sync_subscribe_reannounce_on_open(config.enable_sync, established) {
-                reannounce_sync_subscription(swarm, config);
+                reannounce_sync_subscription(swarm, config, peer_id);
             }
 
             state
@@ -985,7 +987,7 @@ async fn handle_swarm_event(
                     return ControlFlow::Break(());
                 }
             } else if sync_subscribe_reannounce_on_close(config.enable_sync, num_established) {
-                reannounce_sync_subscription(swarm, config);
+                reannounce_sync_subscription(swarm, config, peer_id);
             }
         }
 
@@ -1189,7 +1191,7 @@ async fn handle_gossipsub_event(
         } => {
             trace!(
                 "Slow peer detected: {peer_id}, total failed messages: {}",
-                failed_messages.total()
+                failed_messages.priority + failed_messages.non_priority
             );
         }
 

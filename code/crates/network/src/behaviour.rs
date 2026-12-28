@@ -325,9 +325,7 @@ impl Behaviour {
             || config.enable_sync;
         let broadcast = enable_broadcast.then(|| {
             broadcast::Behaviour::new_with_metrics(
-                broadcast::Config {
-                    max_buf_size: config.pubsub_max_size,
-                },
+                broadcast::Config::default().max_message_size(config.pubsub_max_size),
                 registry.sub_registry_with_prefix("broadcast"),
             )
         });

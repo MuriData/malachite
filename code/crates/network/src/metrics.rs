@@ -1,13 +1,10 @@
 use std::collections::HashSet;
 
-use malachitebft_metrics::prometheus::encoding::EncodeLabelSet;
-use malachitebft_metrics::prometheus::metrics::family::Family;
-use malachitebft_metrics::prometheus::metrics::gauge::Gauge;
 use malachitebft_metrics::Registry;
+use prometheus_client::encoding::EncodeLabelSet;
+use prometheus_client::metrics::family::Family;
+use prometheus_client::metrics::gauge::Gauge;
 use tracing::{debug, warn};
-
-// Make prometheus_client available for the derive macro
-use malachitebft_metrics::prometheus as prometheus_client;
 
 use crate::state::{LocalNodeInfo, PeerInfo};
 use crate::utils::Slots;
@@ -344,8 +341,8 @@ mod tests {
     use crate::peer_scoring::FULL_NODE_SCORE;
     use crate::state::PeerInfo;
     use libp2p::Multiaddr;
-    use malachitebft_metrics::prometheus::encoding::text::encode;
     use malachitebft_metrics::Registry;
+    use prometheus_client::encoding::text::encode;
     use std::collections::HashSet;
 
     /// Build a `PeerInfo` for testing. The `address` is included to exercise

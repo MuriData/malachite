@@ -1,9 +1,5 @@
-//! Real-swarm test that a second `subscribe` on the same topic is delivered.
-//!
-//! Scatter only announces on first connection. The network task re-calls
-//! `subscribe` when another connection to that peer opens, and when one
-//! connection closes while another remains; this locks the crate contract
-//! that call relies on.
+//! Scatter announces subscriptions on the first connection. The network
+//! retries for the affected peer when its set of connections changes.
 
 use std::time::Duration;
 
@@ -42,7 +38,7 @@ where
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn second_subscribe_is_delivered_to_an_already_connected_peer() {
+async fn announcement_reaches_an_already_subscribed_peer() {
     let names = ChannelNames::default();
     let topic = Channel::Sync.to_broadcast_topic(&names);
 
@@ -74,7 +70,9 @@ async fn second_subscribe_is_delivered_to_an_already_connected_peer() {
     .await;
     assert!(first.is_ok(), "first subscribe was not delivered");
 
-    announcer.behaviour_mut().subscribe(topic);
+    assert!(announcer
+        .behaviour_mut()
+        .announce(listener.local_peer_id(), topic));
 
     let second = tokio::time::timeout(Duration::from_secs(20), async {
         loop {

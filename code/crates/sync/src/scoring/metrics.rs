@@ -1,14 +1,10 @@
 use std::fmt::Write;
 
-use malachitebft_metrics::prometheus::encoding::{
-    EncodeLabelSet, EncodeLabelValue, LabelValueEncoder,
-};
-use malachitebft_metrics::prometheus::metrics::family::Family;
-use malachitebft_metrics::prometheus::metrics::histogram::{linear_buckets, Histogram};
 use malachitebft_metrics::Registry;
 use malachitebft_peer::PeerId;
-
-use malachitebft_metrics::prometheus as prometheus_client;
+use prometheus_client::encoding::{EncodeLabelSet, EncodeLabelValue, LabelValueEncoder};
+use prometheus_client::metrics::family::Family;
+use prometheus_client::metrics::histogram::{linear_buckets, Histogram};
 
 use super::Score;
 
